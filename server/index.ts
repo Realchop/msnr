@@ -1,6 +1,6 @@
 import express from "express";
 import { execFileSync, spawn } from "node:child_process";
-import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { DEFAULT_DOC } from "../shared/default-doc";
 import { ENGINES, type CompileResult, type Engine, type StatusResponse } from "../shared/types";
@@ -15,6 +15,15 @@ const PDF_PATH = path.join(BUILD_DIR, "main.pdf");
 const PORT = Number(process.env.PORT ?? 3001);
 const COMPILE_TIMEOUT_MS = Number(process.env.UNDERLEAF_TIMEOUT_MS ?? 60_000);
 const HAS_LATEXMK = commandExists("latexmk");
+const EDITABLE_EXTENSIONS = new Set([".tex", ".bib"]);
+
+// Make sure a project exists so the file list always has a main document.
+await mkdir(WORKSPACE, { recursive: true });
+try {
+  await access(MAIN_TEX);
+} catch {
+  await writeFile(MAIN_TEX, DEFAULT_DOC, "utf8");
+}
 
 const app = express();
 app.use(express.json({ limit: "4mb" }));
@@ -127,6 +136,8 @@ function extractErrors(log: string): string[] {
       const location = next.match(/^l\.\d+/)?.[0];
       errors.push(location ? `${line} (${location})` : line);
     } else if (/^[^:\s]+\.(?:tex|sty|cls|bib|aux):\d+:/.test(line)) {
+      errors.push(line);
+    } else if (/^I couldn't open |^I found no |^Illegal, another/.test(line)) {
       errors.push(line);
     }
   }
@@ -311,6 +322,74 @@ const defaultEngine: Engine = availableEngines.includes("pdflatex")
 function isEngine(value: unknown): value is Engine {
   return typeof value === "string" && (ENGINES as readonly string[]).includes(value);
 }
+
+/** Only allow plain .tex/.bib file names in the project root. */
+function editableName(raw: unknown): string | null {
+  if (typeof raw !== "string" || raw.length > 120) return null;
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(raw)) return null;
+  if (!EDITABLE_EXTENSIONS.has(path.extname(raw).toLowerCase())) return null;
+  return raw;
+}
+
+function fileKind(name: string): "tex" | "bib" {
+  return name.toLowerCase().endsWith(".bib") ? "bib" : "tex";
+}
+
+app.get("/api/files", async (_req, res) => {
+  const entries = await readdir(WORKSPACE, { withFileTypes: true });
+  const files = entries
+    .filter((entry) => entry.isFile() && editableName(entry.name) === entry.name)
+    .map((entry) => ({ name: entry.name, kind: fileKind(entry.name) }))
+    .sort((a, b) => {
+      if (a.name === "main.tex") return -1;
+      if (b.name === "main.tex") return 1;
+      return a.name.localeCompare(b.name);
+    });
+  res.json({ files });
+});
+
+app.get("/api/files/:name", async (req, res) => {
+  const name = editableName(req.params.name);
+  if (!name) {
+    res.status(400).type("text/plain").send("Invalid file name.");
+    return;
+  }
+  try {
+    res.json({ name, content: await readFile(path.join(WORKSPACE, name), "utf8") });
+  } catch {
+    res.status(404).type("text/plain").send(`File not found: ${name}`);
+  }
+});
+
+app.put("/api/files/:name", async (req, res) => {
+  const name = editableName(req.params.name);
+  if (!name) {
+    res.status(400).json({ error: "Invalid file name. Use a plain .tex or .bib name." });
+    return;
+  }
+
+  const content: unknown = req.body?.content;
+  if (typeof content !== "string") {
+    res.status(400).json({ error: "Expected a JSON body with a `content` string." });
+    return;
+  }
+  if (content.length > 2_000_000) {
+    res.status(413).json({ error: "File is too large (2 MB limit)." });
+    return;
+  }
+
+  await mkdir(WORKSPACE, { recursive: true });
+  const target = path.join(WORKSPACE, name);
+  // `?createOnly=1` lets the UI create a file without silently overwriting one
+  // that already exists (e.g. created outside the browser).
+  if (req.query.createOnly !== undefined && (await exists(target))) {
+    res.json({ ok: false, exists: true, name });
+    return;
+  }
+
+  await writeFile(target, content, "utf8");
+  res.json({ ok: true, name });
+});
 
 app.get("/api/status", async (_req, res) => {
   const status: StatusResponse = {

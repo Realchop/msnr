@@ -45,9 +45,11 @@
       <div class="workspace">
         <main class="panes" id="panes">
           <section class="pane editor-pane">
-            <div class="pane-head">
-              <span class="file-dot"></span>
-              <span class="file-name">main.tex</span>
+            <div class="pane-head editor-head">
+              <div class="file-tabs" id="file-tabs" role="tablist" aria-label="Project files"></div>
+              <button class="file-add" id="new-bib" title="Create a new bibliography file">
+                + .bib
+              </button>
               <span class="pane-meta" id="doc-meta"></span>
               <span class="spacer"></span>
               <span class="status" id="status">

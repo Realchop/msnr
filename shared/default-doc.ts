@@ -30,6 +30,10 @@ Inline math works: $e^{i\pi} + 1 = 0$. Display math too:
   \item Break something on purpose, e.g. \verb|\thiscommanddoesnotexist|,
         and inspect the error in the log.
   \item Switch the engine to XeLaTeX or LuaLaTeX in the header.
+  \item Add a bibliography: click \texttt{+ .bib}, then use
+        \verb|\bibliographystyle{plain}| and
+        \verb|\bibliography{references}| in this file before
+        \verb|\end{document}|, and cite with \verb|\cite{example2024}|.
   \item Drag the divider between the editor and the preview.
 \end{itemize}
 

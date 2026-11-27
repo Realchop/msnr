@@ -26,6 +26,16 @@ const COMMANDS = [
   "ref",
   "eqref",
   "cite",
+  "citep",
+  "citet",
+  "parencite",
+  "textcite",
+  "autocite",
+  "nocite",
+  "bibliography",
+  "bibliographystyle",
+  "addbibresource",
+  "printbibliography",
   "caption",
   "includegraphics",
   "item",
@@ -145,7 +155,31 @@ const environmentSnippets: Completion[] = ENVIRONMENTS.map((env) => {
   });
 });
 
+let citationKeys: string[] = [];
+
+/** Called by the UI whenever .bib files change, so `\cite{` can autocomplete. */
+export function setCitationKeys(keys: string[]): void {
+  citationKeys = [...new Set(keys)].sort((a, b) => a.localeCompare(b));
+}
+
 function latexCompletion(context: CompletionContext): CompletionResult | null {
+  // Inside `\cite{...}` — offer keys from the project's .bib files.
+  const citation = context.matchBefore(
+    /(?:\\[A-Za-z]*cite[A-Za-z]*\*?)(?:\[[^\]\n]*\])*\{[^}\n]*$/,
+  );
+  if (citation && citationKeys.length) {
+    const brace = citation.text.lastIndexOf("{");
+    return {
+      from: citation.from + brace + 1,
+      options: citationKeys.map((key) => ({
+        label: key,
+        type: "variable",
+        detail: "bib entry",
+      })),
+      validFor: /^[^}\n]*$/,
+    };
+  }
+
   // Inside `\begin{` — offer environment names and a matching `\end`.
   const begin = context.matchBefore(/\\begin\{[A-Za-z*]*$/);
   if (begin) {

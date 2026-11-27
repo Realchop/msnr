@@ -1,7 +1,7 @@
 import "./style.css";
 
 import { basicSetup } from "codemirror";
-import { Compartment, EditorState } from "@codemirror/state";
+import { Compartment, EditorState, type Extension } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { oneDark } from "@codemirror/theme-one-dark";
 import { vim } from "@replit/codemirror-vim";
@@ -11,20 +11,34 @@ import {
   ENGINES,
   type CompileResult,
   type Engine,
+  type FileResponse,
+  type ProjectFile,
   type StatusResponse,
 } from "../shared/types";
-import { latexLanguage } from "./latex";
+import { bibtexLanguage } from "./bibtex";
+import { latexLanguage, setCitationKeys } from "./latex";
 
 const STORAGE_ENGINE = "underleaf.engine";
 const STORAGE_SPLIT = "underleaf.split";
 const STORAGE_VIM = "underleaf.vim";
 const DEBOUNCE_MS = 2500;
+const SAVE_DEBOUNCE_MS = 1000;
 
 const ENGINE_LABELS: Record<Engine, string> = {
   pdflatex: "pdfLaTeX",
   xelatex: "XeLaTeX",
   lualatex: "LuaLaTeX",
 };
+
+const BIB_TEMPLATE = `@article{example2024,
+  author  = {Doe, Jane},
+  title   = {An Example Article},
+  journal = {Journal of Examples},
+  year    = {2024},
+  volume  = {1},
+  pages   = {1--10},
+}
+`;
 
 function el<T extends HTMLElement>(selector: string): T {
   const node = document.querySelector<T>(selector);
@@ -33,6 +47,8 @@ function el<T extends HTMLElement>(selector: string): T {
 }
 
 const editorHost = el<HTMLDivElement>("#editor");
+const fileTabs = el<HTMLDivElement>("#file-tabs");
+const newBibButton = el<HTMLButtonElement>("#new-bib");
 const engineSelect = el<HTMLSelectElement>("#engine");
 const compileButton = el<HTMLButtonElement>("#compile");
 const downloadButton = el<HTMLButtonElement>("#download");
@@ -54,14 +70,22 @@ const splitter = el<HTMLDivElement>("#splitter");
 
 let view!: EditorView;
 let engine: Engine = "pdflatex";
-let lastCompiledSource: string | null = null;
+let files: string[] = ["main.tex"];
+let activeFile = "main.tex";
+let switchingFile = false;
+let lastCompiledSignature: string | null = null;
 let compileTimer: number | undefined;
+let saveTimer: number | undefined;
 let requestSeq = 0;
 let pdfAvailable = false;
 let lastLog = "";
 let lastErrors: string[] = [];
 
+const docs = new Map<string, string>();
+const savedDocs = new Map<string, string>();
+
 const vimCompartment = new Compartment();
+const languageCompartment = new Compartment();
 let vimEnabled = localStorage.getItem(STORAGE_VIM) === "1";
 
 // ---------------------------------------------------------------------------
@@ -70,6 +94,22 @@ let vimEnabled = localStorage.getItem(STORAGE_VIM) === "1";
 
 function isEngine(value: string | null): value is Engine {
   return value !== null && (ENGINES as readonly string[]).includes(value);
+}
+
+function isBibFile(name: string): boolean {
+  return name.toLowerCase().endsWith(".bib");
+}
+
+function languageFor(name: string): Extension {
+  return isBibFile(name) ? bibtexLanguage : latexLanguage;
+}
+
+function sortFileNames(names: string[]): string[] {
+  return [...new Set(names)].sort((a, b) => {
+    if (a === "main.tex") return -1;
+    if (b === "main.tex") return 1;
+    return a.localeCompare(b);
+  });
 }
 
 async function api<T>(url: string, init?: RequestInit): Promise<T> {
@@ -138,8 +178,164 @@ function showLog(text: string, errors: string[] = []): void {
 }
 
 // ---------------------------------------------------------------------------
-// Compilation
+// Project files
 // ---------------------------------------------------------------------------
+
+function projectSignature(): string {
+  return [...docs.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([name, content]) => `${name}\u0000${content}`)
+    .join("\u0000");
+}
+
+function refreshCitationKeys(): void {
+  const keys = new Set<string>();
+  for (const [name, content] of docs) {
+    if (!isBibFile(name)) continue;
+    for (const match of content.matchAll(/@[A-Za-z]+\s*[{(]\s*([^,\s]+)\s*,/g)) {
+      keys.add(match[1]);
+    }
+  }
+  setCitationKeys([...keys]);
+}
+
+function renderTabs(): void {
+  fileTabs.replaceChildren(
+    ...files.map((name) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "file-tab";
+      button.classList.toggle("active", name === activeFile);
+      if (isBibFile(name)) button.classList.add("bib");
+      button.setAttribute("role", "tab");
+      button.setAttribute("aria-selected", String(name === activeFile));
+      button.title = name;
+
+      const dot = document.createElement("span");
+      dot.className = "tab-dot";
+      const label = document.createElement("span");
+      label.textContent = name;
+      button.append(dot, label);
+
+      button.addEventListener("click", () => {
+        void switchFile(name);
+      });
+      return button;
+    }),
+  );
+
+  fileTabs.querySelector(".file-tab.active")?.scrollIntoView({
+    block: "nearest",
+    inline: "nearest",
+  });
+}
+
+async function switchFile(name: string): Promise<void> {
+  if (!view || name === activeFile) return;
+
+  const previousFile = activeFile;
+  docs.set(previousFile, view.state.doc.toString());
+
+  let content = docs.get(name);
+  if (content === undefined) {
+    try {
+      content = (await api<FileResponse>(`/api/files/${encodeURIComponent(name)}`)).content;
+      docs.set(name, content);
+      savedDocs.set(name, content);
+    } catch {
+      content = "";
+    }
+  }
+
+  activeFile = name;
+  switchingFile = true;
+  view.dispatch({
+    changes: { from: 0, to: view.state.doc.length, insert: content },
+    effects: languageCompartment.reconfigure(languageFor(name)),
+    selection: { anchor: 0 },
+  });
+  switchingFile = false;
+
+  refreshCitationKeys();
+  renderTabs();
+  updateDocMeta();
+  view.focus();
+}
+
+async function createBibFile(): Promise<void> {
+  if (!view) return;
+
+  const answer = window.prompt("New bibliography file name", "references.bib");
+  if (answer === null) return;
+
+  let name = answer.trim();
+  if (!name) return;
+  if (!name.toLowerCase().endsWith(".bib")) name += ".bib";
+
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*\.bib$/.test(name)) {
+    window.alert("Use letters, digits, dots, dashes or underscores, ending in .bib.");
+    return;
+  }
+
+  if (docs.has(name)) {
+    await switchFile(name);
+    return;
+  }
+
+  try {
+    const created = await api<{ ok: boolean; exists?: boolean }>(
+      `/api/files/${encodeURIComponent(name)}?createOnly=1`,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ content: BIB_TEMPLATE }),
+      },
+    );
+
+    // The name already existed on disk — open it instead of overwriting it.
+    const content = created.ok
+      ? BIB_TEMPLATE
+      : (await api<FileResponse>(`/api/files/${encodeURIComponent(name)}`)).content;
+
+    docs.set(name, content);
+    savedDocs.set(name, content);
+    files = sortFileNames([...files, name]);
+    refreshCitationKeys();
+    renderTabs();
+    setStatus("idle", created.ok ? `Created ${name}` : `Opened ${name}`);
+    await switchFile(name);
+  } catch (error) {
+    setStatus("offline", "Server offline");
+    showLog(
+      `Could not create ${name}.\n\n${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Persistence + compilation
+// ---------------------------------------------------------------------------
+
+async function saveDocs(): Promise<void> {
+  for (const [name, content] of docs) {
+    if (savedDocs.get(name) === content) continue;
+    await api<{ ok: boolean }>(`/api/files/${encodeURIComponent(name)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ content }),
+    });
+    savedDocs.set(name, content);
+  }
+}
+
+function scheduleSave(): void {
+  window.clearTimeout(saveTimer);
+  saveTimer = window.setTimeout(() => {
+    void saveDocs().catch(() => {
+      // The next compile retries; don't spam the UI while typing.
+    });
+  }, SAVE_DEBOUNCE_MS);
+}
 
 function scheduleCompile(): void {
   window.clearTimeout(compileTimer);
@@ -150,14 +346,19 @@ function scheduleCompile(): void {
 
 async function compileNow(force = false): Promise<void> {
   window.clearTimeout(compileTimer);
-  const source = view.state.doc.toString();
-  if (!force && source === lastCompiledSource) return;
+  window.clearTimeout(saveTimer);
+
+  const source = docs.get("main.tex") ?? "";
+  const signature = projectSignature();
+  if (!force && signature === lastCompiledSignature) return;
 
   const seq = ++requestSeq;
   setStatus("compiling", "Compiling…");
   compileButton.disabled = true;
 
   try {
+    await saveDocs();
+
     const result = await api<CompileResult>("/api/compile", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -165,11 +366,11 @@ async function compileNow(force = false): Promise<void> {
     });
 
     if (seq !== requestSeq || result.superseded) return;
-    lastCompiledSource = source;
+    lastCompiledSignature = signature;
     applyResult(result);
   } catch (error) {
     if (seq !== requestSeq) return;
-    lastCompiledSource = null;
+    lastCompiledSignature = null;
     setStatus("offline", "Server offline");
     showLog(
       "Could not reach the Underleaf compile server.\n\n" +
@@ -227,7 +428,7 @@ function createEditor(doc: string): EditorView {
       doc,
       extensions: [
         basicSetup,
-        latexLanguage,
+        languageCompartment.of(languageFor(activeFile)),
         oneDark,
         vimCompartment.of(vimEnabled ? vim({ status: true }) : []),
         EditorView.lineWrapping,
@@ -272,8 +473,11 @@ function createEditor(doc: string): EditorView {
           },
         ]),
         EditorView.updateListener.of((update) => {
-          if (!update.docChanged) return;
+          if (!update.docChanged || switchingFile) return;
+          docs.set(activeFile, update.state.doc.toString());
+          if (isBibFile(activeFile)) refreshCitationKeys();
           updateDocMeta();
+          scheduleSave();
           scheduleCompile();
         }),
       ],
@@ -311,6 +515,10 @@ engineSelect.addEventListener("change", () => {
 
 compileButton.addEventListener("click", () => {
   void compileNow(true);
+});
+
+newBibButton.addEventListener("click", () => {
+  void createBibFile();
 });
 
 downloadButton.addEventListener("click", () => {
@@ -359,7 +567,9 @@ cleanButton.addEventListener("click", async () => {
     showLog("Removed the build directory. Compile to generate a new PDF.");
   } catch (error) {
     setStatus("offline", "Server offline");
-    showLog(`Could not clean the build directory.\n\n${error instanceof Error ? error.message : String(error)}`);
+    showLog(
+      `Could not clean the build directory.\n\n${error instanceof Error ? error.message : String(error)}`,
+    );
   } finally {
     cleanButton.disabled = false;
   }
@@ -414,19 +624,39 @@ splitter.addEventListener("dblclick", () => setSplit(50));
 // Boot
 // ---------------------------------------------------------------------------
 
-async function loadSource(): Promise<string> {
-  try {
-    return (await api<{ source: string }>("/api/source")).source;
-  } catch {
-    return DEFAULT_DOC;
-  }
-}
-
 async function loadStatus(): Promise<StatusResponse | null> {
   try {
     return await api<StatusResponse>("/api/status");
   } catch {
     return null;
+  }
+}
+
+async function loadProject(): Promise<void> {
+  try {
+    const list = await api<{ files: ProjectFile[] }>("/api/files");
+    const names = sortFileNames(["main.tex", ...list.files.map((file) => file.name)]);
+
+    const loaded = await Promise.all(
+      names.map(async (name) => {
+        try {
+          const file = await api<FileResponse>(`/api/files/${encodeURIComponent(name)}`);
+          return [name, file.content] as const;
+        } catch {
+          return [name, name === "main.tex" ? DEFAULT_DOC : ""] as const;
+        }
+      }),
+    );
+
+    for (const [name, content] of loaded) {
+      docs.set(name, content);
+      savedDocs.set(name, content);
+    }
+    files = names;
+  } catch {
+    files = ["main.tex"];
+    docs.set("main.tex", DEFAULT_DOC);
+    savedDocs.set("main.tex", DEFAULT_DOC);
   }
 }
 
@@ -436,7 +666,7 @@ async function init(): Promise<void> {
   vimButton.classList.toggle("active", vimEnabled);
   restoreSplit();
 
-  const [source, status] = await Promise.all([loadSource(), loadStatus()]);
+  const [, status] = await Promise.all([loadProject(), loadStatus()]);
 
   if (status) {
     setEngineOptions(status.engines, status.defaultEngine);
@@ -448,7 +678,10 @@ async function init(): Promise<void> {
     }
   }
 
-  view = createEditor(source);
+  activeFile = "main.tex";
+  view = createEditor(docs.get("main.tex") ?? DEFAULT_DOC);
+  refreshCitationKeys();
+  renderTabs();
   updateDocMeta();
   setStatus("idle", "Ready");
   void compileNow(true);

@@ -22,3 +22,17 @@ export interface StatusResponse {
   hasPdf: boolean;
   workspace: string;
 }
+
+export interface ProjectFile {
+  name: string;
+  kind: "tex" | "bib";
+}
+
+export interface FileListResponse {
+  files: ProjectFile[];
+}
+
+export interface FileResponse {
+  name: string;
+  content: string;
+}
