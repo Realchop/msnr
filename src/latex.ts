@@ -1,4 +1,5 @@
 import {
+  snippet,
   snippetCompletion,
   type Completion,
   type CompletionContext,
@@ -6,6 +7,7 @@ import {
 } from "@codemirror/autocomplete";
 import { StreamLanguage } from "@codemirror/language";
 import { stex } from "@codemirror/legacy-modes/mode/stex";
+import type { EditorView } from "@codemirror/view";
 
 /** Commands offered by the autocomplete popup (without the leading slash). */
 const COMMANDS = [
@@ -148,11 +150,18 @@ const ENVIRONMENTS = [
 /** Snippets that complete a `\begin{...}` whose opening brace is already typed. */
 const environmentSnippets: Completion[] = ENVIRONMENTS.map((env) => {
   const template = `${env}}\n\t\${}\n\\end{${env}}`;
-  return snippetCompletion(template, {
+  const applySnippet = snippet(template);
+  return {
     label: env,
     detail: "environment",
     type: "keyword",
-  });
+    apply: (view: EditorView, completion: Completion, from: number, to: number) => {
+      // closeBrackets already inserted the matching `}` after the cursor.
+      // Include it in the replacement so we don't produce `...\end{env}}`.
+      const end = view.state.sliceDoc(to, to + 1) === "}" ? to + 1 : to;
+      applySnippet(view, completion, from, end);
+    },
+  };
 });
 
 let citationKeys: string[] = [];
