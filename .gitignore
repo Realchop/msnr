@@ -1,5 +1,8 @@
 node_modules/
 dist/
-workspace/
 *.log
 .DS_Store
+
+# Ignore user project files, but keep the starter document.
+workspace/*
+!workspace/main.tex
