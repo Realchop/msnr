@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#21252b" />
+    <title>Underleaf — local LaTeX</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%2398c379' d='M20.5 3.5c-7.5 0-14 3.5-14 10.5 0 1.9.6 3.5 1.4 4.8C9 13.2 12.6 10.5 17 9c-4.3 2.4-7.2 5.9-8 11 1.1.5 2.3.7 3.5.6 5.9-.5 8-6.4 8-17.1z'/%3E%3C/svg%3E"
+    />
+  </head>
+  <body>
+    <div class="app">
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="17" height="17">
+              <path
+                fill="currentColor"
+                d="M20.5 3.5c-7.5 0-14 3.5-14 10.5 0 1.9.6 3.5 1.4 4.8C9 13.2 12.6 10.5 17 9c-4.3 2.4-7.2 5.9-8 11 1.1.5 2.3.7 3.5.6 5.9-.5 8-6.4 8-17.1z"
+              />
+            </svg>
+          </span>
+          <span class="brand-name">Underleaf</span>
+          <span class="brand-sub">local LaTeX</span>
+        </div>
+
+        <span class="spacer"></span>
+
+        <label class="engine">
+          <span>Engine</span>
+          <select id="engine" aria-label="TeX engine"></select>
+        </label>
+
+        <button id="compile" class="btn btn-primary" title="Compile (Ctrl/Cmd + Enter)">
+          Recompile
+        </button>
+        <button id="download" class="btn" title="Download compiled PDF" disabled>PDF</button>
+        <button id="log-toggle" class="btn" title="Toggle compiler output">Log</button>
+        <button id="vim-toggle" class="btn" title="Toggle Vim keybindings">Vim</button>
+        <button id="clean" class="btn btn-ghost" title="Remove build artifacts">Clean</button>
+      </header>
+
+      <div class="workspace">
+        <main class="panes" id="panes">
+          <section class="pane editor-pane">
+            <div class="pane-head">
+              <span class="file-dot"></span>
+              <span class="file-name">main.tex</span>
+              <span class="pane-meta" id="doc-meta"></span>
+              <span class="spacer"></span>
+              <span class="status" id="status">
+                <span class="dot"></span>
+                <span id="status-text">Loading…</span>
+              </span>
+            </div>
+            <div id="editor"></div>
+          </section>
+
+          <div
+            class="splitter"
+            id="splitter"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize editor and preview"
+            title="Drag to resize · double-click to reset"
+          ></div>
+
+          <section class="pane preview-pane">
+            <div class="pane-head">
+              <span class="file-dot pdf"></span>
+              <span class="file-name">main.pdf</span>
+              <span class="pane-meta" id="build-meta"></span>
+              <span class="spacer"></span>
+              <span class="pane-hint">Live preview</span>
+            </div>
+            <div class="preview-body">
+              <div class="preview-empty" id="preview-empty">
+                <div class="empty-glyph" aria-hidden="true">
+                  <svg
+                    viewBox="0 0 24 24"
+                    width="42"
+                    height="42"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.4"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                    <path d="M14 2v6h6" />
+                    <path d="M8 13h8M8 17h5" />
+                  </svg>
+                </div>
+                <div class="empty-title">No PDF yet</div>
+                <div class="empty-text">
+                  Start typing on the left — the document compiles after a short pause.
+                  <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>Enter</kbd> compiles immediately.
+                </div>
+              </div>
+              <iframe id="pdf" title="PDF preview"></iframe>
+            </div>
+          </section>
+        </main>
+
+        <section class="log-panel" id="log-panel" hidden>
+          <div class="log-head">
+            <span>Compiler output</span>
+            <span class="spacer"></span>
+            <span id="log-meta"></span>
+            <button class="btn-icon" id="log-close" aria-label="Close log">×</button>
+          </div>
+          <pre id="log" class="log"></pre>
+        </section>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
