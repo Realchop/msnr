@@ -21,6 +21,7 @@ import { latexLanguage, setCitationKeys } from "./latex";
 const STORAGE_ENGINE = "underleaf.engine";
 const STORAGE_SPLIT = "underleaf.split";
 const STORAGE_VIM = "underleaf.vim";
+const STORAGE_AUTO = "underleaf.auto";
 const DEBOUNCE_MS = 2500;
 const SAVE_DEBOUNCE_MS = 1000;
 
@@ -54,6 +55,7 @@ const compileButton = el<HTMLButtonElement>("#compile");
 const downloadButton = el<HTMLButtonElement>("#download");
 const logButton = el<HTMLButtonElement>("#log-toggle");
 const vimButton = el<HTMLButtonElement>("#vim-toggle");
+const autoButton = el<HTMLButtonElement>("#auto-toggle");
 const cleanButton = el<HTMLButtonElement>("#clean");
 const statusEl = el<HTMLSpanElement>("#status");
 const statusText = el<HTMLSpanElement>("#status-text");
@@ -87,6 +89,7 @@ const savedDocs = new Map<string, string>();
 const vimCompartment = new Compartment();
 const languageCompartment = new Compartment();
 let vimEnabled = localStorage.getItem(STORAGE_VIM) === "1";
+let autoCompileEnabled = localStorage.getItem(STORAGE_AUTO) === "1";
 
 // ---------------------------------------------------------------------------
 // Tiny helpers
@@ -339,6 +342,7 @@ function scheduleSave(): void {
 
 function scheduleCompile(): void {
   window.clearTimeout(compileTimer);
+  if (!autoCompileEnabled) return;
   compileTimer = window.setTimeout(() => {
     void compileNow();
   }, DEBOUNCE_MS);
@@ -549,6 +553,25 @@ vimButton.addEventListener("click", () => {
   view.focus();
 });
 
+function updateAutoButton(): void {
+  autoButton.classList.toggle("active", autoCompileEnabled);
+  autoButton.title = autoCompileEnabled
+    ? "Automatic compilation is on — click to disable"
+    : "Automatic compilation is off — click to enable";
+}
+
+autoButton.addEventListener("click", () => {
+  autoCompileEnabled = !autoCompileEnabled;
+  localStorage.setItem(STORAGE_AUTO, autoCompileEnabled ? "1" : "0");
+  updateAutoButton();
+  if (autoCompileEnabled) {
+    // Catch up on anything edited while auto-compile was off.
+    void compileNow();
+  } else {
+    window.clearTimeout(compileTimer);
+  }
+});
+
 logClose.addEventListener("click", () => {
   setLogOpen(false);
 });
@@ -664,6 +687,7 @@ async function init(): Promise<void> {
   setStatus("idle", "Loading…");
   setEngineOptions([...ENGINES], "pdflatex");
   vimButton.classList.toggle("active", vimEnabled);
+  updateAutoButton();
   restoreSplit();
 
   const [, status] = await Promise.all([loadProject(), loadStatus()]);

@@ -11,13 +11,15 @@ export const DEFAULT_DOC = String.raw`\documentclass[11pt]{article}
 
 \begin{abstract}
 A tiny local Overleaf: CodeMirror on the left, a real \LaTeX{} compile on
-the right. Edit anything and the PDF refreshes after a short pause.
+the right. Press \verb|Ctrl/Cmd + Enter| to compile, or enable \textbf{Auto}
+in the header to refresh the PDF after a short pause.
 \end{abstract}
 
 \section{Getting started}
-Type on the left. When you stop typing, the document is compiled with
-\verb|latexmk| and the preview updates. Press \verb|Ctrl/Cmd + Enter| to
-compile immediately. The log button in the header shows the compiler output.
+Type on the left. Press \verb|Ctrl/Cmd + Enter| (or the Recompile button)
+to compile with \verb|latexmk|. Enable \textbf{Auto} in the header to compile
+about 2.5 seconds after you stop typing. The log button in the header shows the
+compiler output.
 
 \section{A little math}
 Inline math works: $e^{i\pi} + 1 = 0$. Display math too:

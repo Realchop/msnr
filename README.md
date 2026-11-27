@@ -70,8 +70,10 @@ Open **http://127.0.0.1:3001** (the server serves the built `dist/` too).
 
 ## Features
 
-- **Live compile** — edits are debounced (~2.5 s) and compiled in the background.
-  The queue coalesces bursts, and only the newest source is compiled.
+- **Live compile** — **Auto** is off by default, so you compile on demand with
+  **Recompile** or <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>Enter</kbd>. Turn **Auto**
+  on in the header to compile ~2.5 s after you stop typing; the setting is
+  remembered. The queue coalesces bursts, and only the newest source is compiled.
 - **Partial PDFs** — like Overleaf, if LaTeX emits errors but still produces a PDF,
   you'll see the PDF *and* the error state.
 - **Compiler log** — auto-opens on failure, with errors highlighted. Toggle it
