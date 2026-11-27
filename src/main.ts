@@ -432,10 +432,11 @@ function createEditor(doc: string): EditorView {
     state: EditorState.create({
       doc,
       extensions: [
+        // Vim must come before other keymaps so it can stop those events.
+        vimCompartment.of(vimEnabled ? vim({ status: true }) : []),
         basicSetup,
         languageCompartment.of(languageFor(activeFile)),
         oneDark,
-        vimCompartment.of(vimEnabled ? vim({ status: true }) : []),
         EditorView.lineWrapping,
         EditorView.theme({
           "&": {
