@@ -1,6 +1,7 @@
 import "./style.css";
 
 import { basicSetup } from "codemirror";
+import { indentLess, insertTab } from "@codemirror/commands";
 import { Compartment, EditorState, type Extension } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { oneDark } from "@codemirror/theme-one-dark";
@@ -461,6 +462,9 @@ function createEditor(doc: string): EditorView {
           },
         }),
         keymap.of([
+          // Keep Tab inside the editor instead of moving focus. When a snippet
+          // is active its (higher-precedence) keymap still handles Tab.
+          { key: "Tab", run: insertTab, shift: indentLess },
           {
             key: "Mod-Enter",
             run: () => {

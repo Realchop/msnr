@@ -82,7 +82,8 @@ Open **http://127.0.0.1:3001** (the server serves the built `dist/` too).
   (persisted in `localStorage`).
 - **Autocomplete** — type `\` for commands, `\begin{` for environment
   snippets with a matching `\end{...}`, or `\cite{` for keys from the project's
-  `.bib` files. Use <kbd>Tab</kbd> to move through snippet placeholders.
+  `.bib` files. <kbd>Tab</kbd> inserts indentation inside the editor, and
+  moves through snippet placeholders while a snippet is active.
 - **Bibliography support** — create and edit `.bib` files from the tab bar;
   BibTeX runs automatically through `latexmk` when you use
   `\bibliography{...}`. Citation keys autocomplete in `\cite{...}`.
@@ -101,7 +102,8 @@ Open **http://127.0.0.1:3001** (the server serves the built `dist/` too).
 | --- | --- |
 | <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>Enter</kbd> | Compile now |
 | <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>S</kbd> | Compile/save now |
-| <kbd>Tab</kbd> | Next snippet placeholder |
+| <kbd>Tab</kbd> | Insert a tab / indent selection (next snippet placeholder when one is active) |
+| <kbd>Shift</kbd> + <kbd>Tab</kbd> | Outdent the line/selection |
 | <kbd>Ctrl</kbd> + <kbd>Space</kbd> | Trigger autocomplete |
 
 ## Configuration
